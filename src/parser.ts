@@ -7,36 +7,50 @@ export interface Subtitle {
   text: string;
 }
 
+const TIMING_RE =
+  /^\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})/;
+const INDEX_RE = /^\s*\d+\s*$/;
+
 /**
  * Parse an SRT file into an array of Subtitle objects.
+ *
+ * Cues are located by their timing line rather than by splitting on blank
+ * lines, so whitespace-only separator lines, blank lines inside the text,
+ * cues with no text and missing index numbers don't cause cues to be merged
+ * or dropped.
  */
 export function parseSrt(content: string): Subtitle[] {
   // Strip BOM and normalize line endings
   const normalized = content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
 
-  // Split on blank lines (one or more consecutive empty lines)
-  const blocks = normalized.trim().split(/\n\n+/);
+  // Every cue starts with a timing line, optionally preceded by its index.
+  const timingLines: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (TIMING_RE.test(lines[i])) timingLines.push(i);
+  }
+
+  const hasIndex = (t: number, prevTiming: number) =>
+    t - 1 > prevTiming && INDEX_RE.test(lines[t - 1]);
+
   const subtitles: Subtitle[] = [];
 
-  for (const block of blocks) {
-    const lines = block.trim().split("\n");
-    if (lines.length < 3) continue;
+  timingLines.forEach((t, k) => {
+    const prevTiming = k > 0 ? timingLines[k - 1] : -1;
+    const next = k + 1 < timingLines.length ? timingLines[k + 1] : lines.length;
+    // The text runs until the next cue's index line (or timing line).
+    const textEnd = next < lines.length && hasIndex(next, t) ? next - 1 : next;
 
-    const index = parseInt(lines[0], 10);
-    if (isNaN(index)) continue;
-
-    const timeLine = lines[1];
-    const timeMatch = timeLine.match(
-      /(\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})/
-    );
-    if (!timeMatch) continue;
-
+    const timeMatch = lines[t].match(TIMING_RE)!;
+    const index = hasIndex(t, prevTiming)
+      ? parseInt(lines[t - 1], 10)
+      : subtitles.length + 1;
     const startMs = parseTimestamp(timeMatch[1]);
     const endMs = parseTimestamp(timeMatch[2]);
-    const text = lines.slice(2).join("\n");
+    const text = lines.slice(t + 1, textEnd).join("\n").trimEnd();
 
     subtitles.push({ index, startMs, endMs, text });
-  }
+  });
 
   return subtitles;
 }
