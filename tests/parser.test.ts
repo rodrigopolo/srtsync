@@ -40,6 +40,61 @@ Line two
     expect(result[0].text).toBe("Line one\nLine two");
   });
 
+  it("does not merge cues separated by a whitespace-only line", () => {
+    const srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n \n2\n00:00:03,000 --> 00:00:04,000\nWorld\n";
+    const result = parseSrt(srt);
+    expect(result).toHaveLength(2);
+    expect(result[0].text).toBe("Hello");
+    expect(result[1].index).toBe(2);
+    expect(result[1].startMs).toBe(3000);
+    expect(result[1].text).toBe("World");
+  });
+
+  it("keeps cues with no text", () => {
+    const srt = `1
+00:00:01,000 --> 00:00:02,000
+
+2
+00:00:03,000 --> 00:00:04,000
+World
+`;
+    const result = parseSrt(srt);
+    expect(result).toHaveLength(2);
+    expect(result[0].startMs).toBe(1000);
+    expect(result[0].text).toBe("");
+    expect(result[1].text).toBe("World");
+  });
+
+  it("keeps text after a blank line inside a cue", () => {
+    const srt = `1
+00:00:01,000 --> 00:00:02,000
+Line one
+
+Line two
+
+2
+00:00:03,000 --> 00:00:04,000
+World
+`;
+    const result = parseSrt(srt);
+    expect(result).toHaveLength(2);
+    expect(result[0].text).toBe("Line one\n\nLine two");
+    expect(result[1].text).toBe("World");
+  });
+
+  it("parses cues without an index line", () => {
+    const srt = `00:00:01,000 --> 00:00:02,000
+Hello
+
+00:00:03,000 --> 00:00:04,000
+World
+`;
+    const result = parseSrt(srt);
+    expect(result).toHaveLength(2);
+    expect(result.map((s) => s.index)).toEqual([1, 2]);
+    expect(result[1].startMs).toBe(3000);
+  });
+
   it("parses sub.srt fixture with 821 subtitles", () => {
     const content = readFileSync(resolve(FIXTURE_DIR, "sub.srt"), "utf-8");
     const subs = parseSrt(content);
